@@ -1,0 +1,7 @@
+# MAVSDK v4 (Sep 2026) replaced the asyncio/gRPC System() API; stay on 3.x.
+mavsdk==3.17.4
+tpm2-pytss
+pyzmq
+numpy
+pyyaml
+pytest

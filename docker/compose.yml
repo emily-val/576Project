@@ -1,0 +1,28 @@
+# Run from the repo root:  docker compose -f docker/compose.yml up -d sim
+# Every service shares the sim container's network namespace, so PX4, Gazebo,
+# swtpm and our Python code all talk over localhost on both macOS and Linux.
+services:
+  sim:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: uav-swarm:dev
+    command: ["bash", "sim/launch_px4.sh"]
+    environment:
+      NUM_DRONES: ${NUM_DRONES:-1}
+    volumes:
+      - ..:/workspace
+    cap_add:
+      - NET_ADMIN   # for port-scoped tc netem later
+
+  # General-purpose shell for running agents, the ground station and tests.
+  # Always use `run --no-deps dev ...`: without it, Compose recreates `sim`
+  # whenever NUM_DRONES differs, which kills the running drones.
+  dev:
+    image: uav-swarm:dev
+    network_mode: service:sim
+    depends_on: [sim]
+    volumes:
+      - ..:/workspace
+    stdin_open: true
+    tty: true
