@@ -21,13 +21,28 @@ and x86 Linux.
    ```sh
    NUM_DRONES=2 docker compose -f docker/compose.yml up -d sim
    ```
+   If you are using Windows, run this instead:
+    ```sh
+   $env:NUM_DRONES = "2"
+   docker compose -f docker/compose.yml up -d sim
+   ```
    PX4 logs are written to `logs/px4_<i>.log`.
-4. Run the smoke test (connect, take off to 2.5 m, land):
+5. Run the smoke test (connect, take off to 2.5 m, land):
    ```sh
    docker compose -f docker/compose.yml run --rm --no-deps dev python tools/check_connect.py -n 2 --fly
    ```
+   For Windows, run this command first, in your project root:
+   ```sh
+   $content = [System.IO.File]::ReadAllText("$PWD\sim\launch_px4.sh")
+   $content = $content -replace "`r`n", "`n"
+   [System.IO.File]::WriteAllText(
+       "$PWD\sim\launch_px4.sh",
+       $content,
+       [System.Text.UTF8Encoding]::new($false)
+   )
+   ```
    Always pass `--no-deps`. Without it Compose may recreate `sim` and kill the drones.
-5. Stop the simulation:
+7. Stop the simulation:
    ```sh
    docker compose -f docker/compose.yml down
    ```
