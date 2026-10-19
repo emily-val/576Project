@@ -60,4 +60,3 @@ Notes:
 - The main comparison is the baseline auction vs. the attestation-gated
   auction, over 0/25/50/75/100% compromised drones. Strict exclusion is an
   ablation.
-- Development runs on a Mac with 2–4 drones. Experiments run on native x86 Ubuntu.
