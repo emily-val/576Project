@@ -24,5 +24,7 @@ services:
     depends_on: [sim]
     volumes:
       - ..:/workspace
+    environment:
+      PYTHONPATH: /workspace
     stdin_open: true
     tty: true
