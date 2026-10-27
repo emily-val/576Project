@@ -1,8 +1,15 @@
 from dataclasses import dataclass
 from math import hypot
+from collections.abc import Callable
 
 from src.allocator.models import Drone, Task
-from src.allocator.policy import can_receive_task
+from src.allocator.policy import eligible_drones, baseline_policy, strict_policy, gated_policy
+
+@dataclass
+class Route:
+    x: float
+    y: float
+    length: float = 0.0 # total distance flown so far
 
 @dataclass
 class AuctionResult:
@@ -10,20 +17,18 @@ class AuctionResult:
     unassigned_task_ids: list[int]
     total_cost: float
 
-
-def calculate_cost(drone: Drone, task: Task) -> float:
-    # Calculate the drone's travel cost to a task using Euclidean distance
-    # Lower costs indicate that a drone is closer to the task
-    return hypot(
-        drone.x - task.x,
-        drone.y - task.y,
-    )
+# helper function
+def add_to_route(route: Route, task: Task) -> None:
+    route.length += hypot(route.x - task.x, route.y - task.y)
+    route.x = task.x
+    route.y = task.y
 
 # Allocate tasks to drones using a lowest-cost auction
 def allocate_tasks(
     drones: list[Drone],
     tasks: list[Task],
-    enforce_trust: bool = False,
+    policy: Callable[[Drone, Task], bool],
+    existing: dict[int, int] | None = None, # holds tasks that are already handed out; should be left out of fresh auction
 ) -> AuctionResult:
     """
     Notes:
@@ -31,8 +36,7 @@ def allocate_tasks(
         - A drone may receive multiple tasks.
         - Tasks are processed in the order provided.
         - Equal-cost bids are resolved by choosing the lower drone ID.
-        - This is a simple greedy auction, not a globally optimal
-          multi-task assignment algorithm. (Placeholder)
+        - tasks that already been assigned not reevaluated. stay put and count towards that drones route (existing dict)
     """
     if len({drone.drone_id for drone in drones}) != len(drones):
         raise ValueError("Drone IDs must be unique.")
@@ -40,36 +44,51 @@ def allocate_tasks(
     if len({task.task_id for task in tasks}) != len(tasks):
         raise ValueError("Task IDs must be unique.")
 
+    routes = {}
+    for d in drones:
+        routes[d.drone_id] = Route(d.x, d.y)
+
+    tasks_by_id = {}
+    for t in tasks:
+        tasks_by_id[t.task_id] = t
+
     assignments: dict[int, int] = {}
     unassigned_task_ids: list[int] = []
-    total_cost = 0.0
+    for (task_id, drone_id) in (existing or {}).items():
+        assignments[task_id] = drone_id
+        add_to_route(routes[drone_id], tasks_by_id[task_id])
 
     for task in tasks:
-        if enforce_trust:
-            bidders = [
-                drone
-                for drone in drones
-                if can_receive_task(drone, task)
-            ]
-        else:
-            bidders = list(drones)
+        if task.task_id in assignments:
+            continue # task already assigned, skip
+        bidders = eligible_drones(drones, task, policy)
+
         # No eligible drones means the task remains unassigned
         if not bidders:
             unassigned_task_ids.append(task.task_id)
             continue
+
+        def bid(drone):
+            route = routes[drone.drone_id]
+            return drone.bid_scale *  (route.length + hypot(route.x - task.x, route.y - task.y))
 
         # Select the drone with the lowest travel cost
         # Use drone ID to break ties deterministically
         winner = min(
             bidders,
             key=lambda drone: (
-                calculate_cost(drone, task),
+                bid(drone),
                 drone.drone_id,
             ),
         )
 
         assignments[task.task_id] = winner.drone_id
-        total_cost += calculate_cost(winner, task)
+        add_to_route(routes[winner.drone_id], task)
+
+    total_cost = 0.0
+    for route in routes.values():
+        total_cost += route.length
+
 
     return AuctionResult(
         assignments=assignments,
@@ -85,7 +104,7 @@ def baseline_auction(
     return allocate_tasks(
         drones=drones,
         tasks=tasks,
-        enforce_trust=False,
+        policy=baseline_policy,
     )
 
 # Run the auction with attestation-based trust restrictions
@@ -96,5 +115,12 @@ def gated_auction(
     return allocate_tasks(
         drones=drones,
         tasks=tasks,
-        enforce_trust=True,
+        policy=gated_policy,
+    )
+
+def strict_auction(drones: list[Drone], tasks: list[Task]) -> AuctionResult:
+    return allocate_tasks(
+        drones=drones,
+        tasks=tasks,
+        policy=strict_policy,
     )
