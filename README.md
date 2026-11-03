@@ -1,9 +1,16 @@
 # Attestation-Gated Task Allocation for a UAV Swarm
 
 CS 476 term project (Binghamton, Fall 2026). A simulated swarm of PX4 drones in
-which remote attestation (TPM-signed quotes, RFC 9334) gives each drone a trust
-tier (trusted, degraded, untrusted), and a tier-aware auction keeps sensitive
-tasks away from drones that aren't fully trusted.
+which an attestation-inspired workflow gives each drone a trust tier (trusted,
+degraded, untrusted), and a tier-aware auction keeps sensitive tasks away from
+drones that aren't fully trusted.
+
+The current Python prototype authenticates simulated reports with HMAC-SHA256
+and demo shared secrets. It does not create TPM quotes, use TPM-protected keys,
+or provide asymmetric digital signatures. Measurements are also simulated.
+Attestation challenges are tracked in memory by the verifier process and are
+one-time-use and expiring; persistent or multi-instance deployments need
+shared durable challenge storage.
 
 ## Setup
 
@@ -56,7 +63,10 @@ Notes:
 ## Design decisions
 
 - Attestation is checked centrally by the ground station (the RFC 9334 Verifier
-  and Relying Party). Short-lived signed tier tokens are added after the check-in.
+  and Relying Party). Short-lived signed tier tokens are planned after check-in;
+  the current report authentication is a software-only HMAC simulation.
 - The main comparison is the baseline auction vs. the attestation-gated
   auction, over 0/25/50/75/100% compromised drones. Strict exclusion is an
   ablation.
+- In the gated policy, trusted drones may receive all tasks, degraded drones
+  may receive ordinary tasks only, and untrusted drones receive none.

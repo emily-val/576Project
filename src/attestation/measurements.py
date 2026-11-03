@@ -1,5 +1,6 @@
 
 from dataclasses import asdict, dataclass
+from enum import Enum
 
 
 @dataclass(frozen=True)
@@ -7,6 +8,21 @@ class Measurements:
     firmware_hash: str
     software_hash: str
     config_hash: str
+
+    def __post_init__(self) -> None:
+        for name, value in (
+            ("firmware_hash", self.firmware_hash),
+            ("software_hash", self.software_hash),
+            ("config_hash", self.config_hash),
+        ):
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{name} cannot be empty")
+
+
+class MeasurementProfile(Enum):
+    TRUSTED = "trusted"
+    DEGRADED = "degraded"
+    COMPROMISED = "compromised"
 
 
 # Example known-good measurements approved by the ground station.
@@ -18,17 +34,19 @@ KNOWN_GOOD = Measurements(
 )
 
 
-def collect_measurements(profile: str = "trusted") -> Measurements:
+def collect_measurements(
+    profile: MeasurementProfile = MeasurementProfile.TRUSTED,
+) -> Measurements:
     """
     Simulate collecting measurements from a drone.
 
     Profiles let us test how the verifier responds to different
     drone states. They do NOT inspect the actual running system.
     """
-    if profile == "trusted":
+    if profile == MeasurementProfile.TRUSTED:
         return KNOWN_GOOD
 
-    if profile == "degraded":
+    if profile == MeasurementProfile.DEGRADED:
         # Software is unchanged, but the configuration differs.
         return Measurements(
             firmware_hash=KNOWN_GOOD.firmware_hash,
@@ -36,7 +54,7 @@ def collect_measurements(profile: str = "trusted") -> Measurements:
             config_hash="modified_config_hash",
         )
 
-    if profile == "compromised":
+    if profile == MeasurementProfile.COMPROMISED:
         # Simulate modified drone software.
         return Measurements(
             firmware_hash=KNOWN_GOOD.firmware_hash,
@@ -44,7 +62,7 @@ def collect_measurements(profile: str = "trusted") -> Measurements:
             config_hash=KNOWN_GOOD.config_hash,
         )
 
-    raise ValueError(f"Unknown measurement profile: {profile}")
+    raise ValueError(f"Unknown measurement profile: {profile!r}")
 
 
 def measurements_to_dict(measurements: Measurements) -> dict:
