@@ -9,7 +9,7 @@ services:
     image: uav-swarm:dev
     command: ["bash", "sim/launch_px4.sh"]
     environment:
-      NUM_DRONES: ${NUM_DRONES:-1}
+      NUM_DRONES: ${NUM_DRONES:-3}
     volumes:
       - ..:/workspace
     cap_add:
