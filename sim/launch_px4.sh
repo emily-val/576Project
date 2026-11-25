@@ -30,28 +30,13 @@ pkill -x px4 2>/dev/null || true
 pkill -f "gz sim" 2>/dev/null || true
 rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/px4/rootfs"
 
-# for (( i = 0; i < N; i++ )); do
-#     x=$(( (i % 4) * 2 ))
-#     y=$(( (i / 4) * 2 ))
-#     # Instance 0 starts gz-server; the rest attach to it. PX4 checks whether
-#     # PX4_GZ_STANDALONE is set at all, so it must be absent (not 0) for instance 0.
-#     standalone=()
-#     if (( i > 0 )); then standalone=(PX4_GZ_STANDALONE=1); fi
-#     env -u PX4_GZ_STANDALONE "${standalone[@]}" PX4_SYS_AUTOSTART=4001 PX4_SIM_MODEL=gz_x500 \
-#         PX4_GZ_MODEL_POSE="$x,$y" \
-#         "$PX4" -i "$i" -d > "$LOG_DIR/px4_$i.log" 2>&1 &
-#     pid=$!
-#     echo "$pid" > "$LOG_DIR/px4_${i}.pid"
-#     echo "started drone $i (pid $pid, port $((14540 + i)), pose $x,$y)"
-#     echo "started drone $i (port $((14540 + i)), pose $x,$y)"
-#     if (( i == 0 )); then sleep 10; else sleep 3; fi
-# done
 # Track each PX4 process and capture its exit status.
 for (( i = 0; i < N; i++ )); do
     x=$(( (i % 4) * 2 ))
     y=$(( (i / 4) * 2 ))
 
     # Instance 0 starts gz-server; the rest attach to it.
+    # PX4_GZ_STANDALONE is set at all, so it must be absent (not 0) for instance 0
     standalone=()
     if (( i > 0 )); then
         standalone=(PX4_GZ_STANDALONE=1)
