@@ -18,6 +18,7 @@ services:
   # General-purpose shell for running agents, the ground station and tests.
   # Always use `run --no-deps dev ...`: without it, Compose recreates `sim`
   # whenever NUM_DRONES differs, which kills the running drones.
+    # General-purpose shell for running agents, the ground station and tests.
   dev:
     image: uav-swarm:dev
     network_mode: service:sim
@@ -28,3 +29,24 @@ services:
       PYTHONPATH: /workspace
     stdin_open: true
     tty: true
+
+  tpm:
+    image: uav-swarm:dev
+    network_mode: service:sim
+    depends_on: [sim]
+    command:
+      - bash
+      - -lc
+      - |
+        mkdir -p /var/lib/swtpm
+        swtpm socket \
+          --tpm2 \
+          --tpmstate dir=/var/lib/swtpm \
+          --server type=tcp,port=2321 \
+          --ctrl type=tcp,port=2322 \
+          --flags not-need-init
+    volumes:
+      - tpmstate:/var/lib/swtpm
+
+volumes:
+  tpmstate:

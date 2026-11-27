@@ -60,3 +60,38 @@ def attested_auction(
         attestations=attestations,
         auction=gated_auction(drones, tasks),
     )
+
+def tpm_attested_auction(
+    drones: list[Drone],
+    tasks: list[Task],
+    verifier: AttestationVerifier,
+    expected_pcr: str,
+    now: float | None = None,
+) -> AttestedAuctionResult:
+    """Verify TPM quotes, update trust tiers, then run the gated auction."""
+
+    if len({drone.drone_id for drone in drones}) != len(drones):
+        raise ValueError("Drone IDs must be unique.")
+
+    for drone in drones:
+        drone.trust = TrustTier.UNTRUSTED
+
+    attestations: dict[int, AttestationResult] = {}
+
+    for drone in drones:
+        challenge = verifier.issue_challenge(drone.drone_id)
+
+        result = verifier.verify_tpm_attestation(
+            drone_id=drone.drone_id,
+            nonce=challenge.nonce,
+            expected_pcr=expected_pcr,
+            now=now,
+        )
+
+        attestations[drone.drone_id] = result
+        drone.trust = result.trust
+
+    return AttestedAuctionResult(
+        attestations=attestations,
+        auction=gated_auction(drones, tasks),
+    )

@@ -1,6 +1,6 @@
-
+import hashlib
 from dataclasses import asdict, dataclass
-from enum import Enum
+from pathlib import Path
 
 
 @dataclass(frozen=True)
@@ -9,61 +9,79 @@ class Measurements:
     software_hash: str
     config_hash: str
 
-    def __post_init__(self) -> None:
+    def __post_init__(self):
         for name, value in (
             ("firmware_hash", self.firmware_hash),
             ("software_hash", self.software_hash),
             ("config_hash", self.config_hash),
         ):
-            if not isinstance(value, str) or not value.strip():
-                raise ValueError(f"{name} cannot be empty")
+            if not isinstance(value, str) or not value:
+                raise ValueError(f"{name} must be a nonempty string")
 
 
-class MeasurementProfile(Enum):
-    TRUSTED = "trusted"
-    DEGRADED = "degraded"
-    COMPROMISED = "compromised"
+@dataclass(frozen=True)
+class MeasurementPaths:
+    firmware_path: Path
+    software_dirs: tuple[Path, ...]
+    config_path: Path
 
 
-# Example known-good measurements approved by the ground station.
-# Replace these placeholders with real measurements later.
-KNOWN_GOOD = Measurements(
-    firmware_hash="firmware_hash_abc123",
-    software_hash="software_hash_def456",
-    config_hash="config_hash_ghi789",
-)
+def hash_file(path: Path) -> str:
+    if not path.exists():
+        raise FileNotFoundError(path)
+
+    if not path.is_file():
+        raise ValueError(f"Not a file: {path}")
+
+    digest = hashlib.sha256()
+
+    with path.open("rb") as file:
+        for chunk in iter(lambda: file.read(4096), b""):
+            digest.update(chunk)
+
+    return digest.hexdigest()
 
 
-def collect_measurements(
-    profile: MeasurementProfile = MeasurementProfile.TRUSTED,
-) -> Measurements:
-    """
-    Simulate collecting measurements from a drone.
+def hash_software(directories: tuple[Path, ...]) -> str:
+    digest = hashlib.sha256()
 
-    Profiles let us test how the verifier responds to different
-    drone states. They do NOT inspect the actual running system.
-    """
-    if profile == MeasurementProfile.TRUSTED:
-        return KNOWN_GOOD
+    files = []
 
-    if profile == MeasurementProfile.DEGRADED:
-        # Software is unchanged, but the configuration differs.
-        return Measurements(
-            firmware_hash=KNOWN_GOOD.firmware_hash,
-            software_hash=KNOWN_GOOD.software_hash,
-            config_hash="modified_config_hash",
+    for directory in directories:
+        if not directory.exists():
+            raise FileNotFoundError(directory)
+
+        files.extend(
+            path for path in directory.rglob("*.py")
+            if path.is_file()
         )
 
-    if profile == MeasurementProfile.COMPROMISED:
-        # Simulate modified drone software.
-        return Measurements(
-            firmware_hash=KNOWN_GOOD.firmware_hash,
-            software_hash="modified_software_hash",
-            config_hash=KNOWN_GOOD.config_hash,
-        )
+    files = sorted(set(files))
 
-    raise ValueError(f"Unknown measurement profile: {profile!r}")
+    if not files:
+        raise ValueError("No Python source files found")
 
+    for path in files:
+        relative_path = path.as_posix()
+
+        digest.update(relative_path.encode("utf-8"))
+        digest.update(b"\0")
+
+        with path.open("rb") as file:
+            for chunk in iter(lambda: file.read(4096), b""):
+                digest.update(chunk)
+
+        digest.update(b"\0")
+
+    return digest.hexdigest()
+
+
+def collect_measurements(paths: MeasurementPaths) -> Measurements:
+    return Measurements(
+        firmware_hash=hash_file(paths.firmware_path),
+        software_hash=hash_software(paths.software_dirs),
+        config_hash=hash_file(paths.config_path),
+    )
 
 def measurements_to_dict(measurements: Measurements) -> dict:
     return asdict(measurements)

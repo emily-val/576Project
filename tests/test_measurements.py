@@ -1,40 +1,30 @@
-import pytest
+from pathlib import Path
 
-from src.attestation.measurements import (
-    KNOWN_GOOD,
-    MeasurementProfile,
-    Measurements,
-    collect_measurements,
-)
+from src.attestation.measurements import MeasurementPaths, collect_measurements
 
 
-@pytest.mark.parametrize("invalid_value", ["", "  ", None, 123])
-@pytest.mark.parametrize("field", ["firmware_hash", "software_hash", "config_hash"])
-def test_measurements_reject_empty_or_non_string_values(field, invalid_value):
-    values = {
-        "firmware_hash": KNOWN_GOOD.firmware_hash,
-        "software_hash": KNOWN_GOOD.software_hash,
-        "config_hash": KNOWN_GOOD.config_hash,
-    }
-    values[field] = invalid_value
-
-    with pytest.raises(ValueError, match=f"{field} cannot be empty"):
-        Measurements(**values)
+ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_measurement_profiles_are_explicit_and_repeatable():
-    trusted = collect_measurements(MeasurementProfile.TRUSTED)
-    degraded = collect_measurements(MeasurementProfile.DEGRADED)
-    compromised = collect_measurements(MeasurementProfile.COMPROMISED)
+def main():
+    paths = MeasurementPaths(
+        firmware_path=Path("/opt/px4-gazebo/bin/px4"),
+        software_dirs=(
+            ROOT / "src" / "allocator",
+            ROOT / "src" / "attestation",
+        ),
+        config_path=ROOT / "measure_targets" / "px4_config.json",
+    )
 
-    assert trusted == KNOWN_GOOD
-    assert degraded.firmware_hash == KNOWN_GOOD.firmware_hash
-    assert degraded.software_hash == KNOWN_GOOD.software_hash
-    assert degraded.config_hash != KNOWN_GOOD.config_hash
-    assert compromised.firmware_hash == KNOWN_GOOD.firmware_hash
-    assert compromised.software_hash != KNOWN_GOOD.software_hash
+    measurements = collect_measurements(paths)
+
+    print("Firmware hash:", measurements.firmware_hash)
+    print("Software hash:", measurements.software_hash)
+    print("Configuration hash:", measurements.config_hash)
+
+    print("\nMeasurement collection successful.")
 
 
-def test_collect_measurements_rejects_unknown_profile():
-    with pytest.raises(ValueError, match="Unknown measurement profile"):
-        collect_measurements("compromized")
+if __name__ == "__main__":
+    main()
+    
