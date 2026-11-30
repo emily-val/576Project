@@ -1,5 +1,6 @@
 import base64
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -198,4 +199,28 @@ def test_drone_that_does_not_answer_is_untrusted(paths, verifier, drones, tasks)
 
     assert drones[1].trust == TrustTier.UNTRUSTED
     assert drones[0].trust == TrustTier.TRUSTED
+    assert result.attestations[1].reason == "TPM quote request failed"
     assert 1 not in result.auction.assignments.values()
+
+
+def test_tpm_auction_reports_quote_request_failure_without_tpm_process():
+    drone = Drone(0, 0, 0, trust=TrustTier.TRUSTED)
+    verifier = AttestationVerifier(
+        ChallengeManager(),
+        {},
+        ak_keys={0: Path("unused-ak.pem")},
+    )
+
+    def request_report(drone_id, nonce):
+        raise subprocess.CalledProcessError(1, "tpm2_quote")
+
+    result = tpm_attested_auction(
+        [drone],
+        [Task(0, 1, 0, sensitive=True)],
+        verifier,
+        request_report=request_report,
+    )
+
+    assert drone.trust == TrustTier.UNTRUSTED
+    assert result.attestations[0].reason == "TPM quote request failed"
+    assert result.auction.unassigned_task_ids == [0]

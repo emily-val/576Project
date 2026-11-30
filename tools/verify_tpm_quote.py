@@ -8,6 +8,8 @@ import tempfile
 import time
 from pathlib import Path
 
+from src.allocator.coordinator import tpm_attested_auction
+from src.allocator.models import Drone, Task
 from src.attestation.measurements import MeasurementPaths, measure_and_extend
 from src.attestation.swtpm import create_tpm_report, swarm_tpms
 from src.attestation.verifier import AttestationVerifier, ChallengeManager
@@ -47,14 +49,48 @@ def main():
 
             challenges = ChallengeManager()
             verifier = AttestationVerifier(challenges, {}, ak_keys=ak_keys)
-            for i in range(args.n):
+
+            timings = {}
+
+            def request_report(drone_id, nonce):
                 start = time.perf_counter()
-                challenge = verifier.issue_challenge(i)
-                report = create_tpm_report(i, challenge.nonce)
-                result = verifier.verify_tpm_attestation(report)
-                rtt_ms = (time.perf_counter() - start) * 1000
-                size = len(json.dumps(report))
-                print(f"drone {i}: {result.trust.value:9} {rtt_ms:5.1f} ms  {size} B  ({result.reason})")
+                report = create_tpm_report(drone_id, nonce)
+                timings[drone_id] = (
+                    (time.perf_counter() - start) * 1000,
+                    len(json.dumps(report)),
+                )
+                return report
+
+            drones = [Drone(i, i * 10.0, 0.0) for i in range(args.n)]
+            tasks = [
+                Task(0, 0.0, 5.0),
+                Task(1, (args.n - 1) * 10.0, 0.0, sensitive=True),
+                Task(2, (args.n - 1) * 10.0, 5.0),
+            ]
+            result = tpm_attested_auction(
+                drones,
+                tasks,
+                verifier,
+                request_report=request_report,
+            )
+
+            for drone in drones:
+                attestation = result.attestations[drone.drone_id]
+                timing = timings.get(drone.drone_id)
+                if timing is None:
+                    print(
+                        f"drone {drone.drone_id}: {attestation.trust.value:9} "
+                        f"no quote  ({attestation.reason})"
+                    )
+                else:
+                    rtt_ms, size = timing
+                    print(
+                        f"drone {drone.drone_id}: {attestation.trust.value:9} "
+                        f"{rtt_ms:5.1f} ms  {size} B  ({attestation.reason})"
+                    )
+
+            print(f"assignments: {result.auction.assignments}")
+            print(f"unassigned tasks: {result.auction.unassigned_task_ids}")
 
 
 if __name__ == "__main__":

@@ -83,14 +83,29 @@ def tpm_attested_auction(
     for drone in drones:
         challenge = verifier.issue_challenge(drone.drone_id, now=now)
 
-        # if a drones TPM doesnt respond, auction wont crash...drone is skipped and stays untrusted
         try:
             report = request_report(drone.drone_id, challenge.nonce)
         except (subprocess.CalledProcessError, OSError):
+            attestations[drone.drone_id] = AttestationResult(
+                drone.drone_id,
+                TrustTier.UNTRUSTED,
+                "TPM quote request failed",
+            )
             continue
 
-        # so a drone cant answer with a report that isnt theirs
-        if not isinstance(report, dict) or report.get("drone_id") != drone.drone_id:
+        if not isinstance(report, dict):
+            attestations[drone.drone_id] = AttestationResult(
+                drone.drone_id,
+                TrustTier.UNTRUSTED,
+                "Malformed report",
+            )
+            continue
+        if report.get("drone_id") != drone.drone_id:
+            attestations[drone.drone_id] = AttestationResult(
+                drone.drone_id,
+                TrustTier.UNTRUSTED,
+                "Report ID does not match requesting drone",
+            )
             continue
 
         result = verifier.verify_tpm_attestation(report, now=now)

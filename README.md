@@ -91,7 +91,9 @@ Tests (start their own swtpm instances; no drones needed):
 docker run --rm -v "$PWD":/workspace -w /workspace -e PYTHONPATH=/workspace uav-swarm:dev pytest -q
 ```
 
-Attestation demo: 4 drones, drone 2 drifted, drone 3 tampered and drifted:
+TPM-attested allocation demo: 4 drones, drone 2 drifted, drone 3 tampered and
+drifted. It prints each verified trust tier and the resulting gated task
+assignments:
 ```sh
 docker run --rm -v "$PWD":/workspace -w /workspace -e PYTHONPATH=/workspace uav-swarm:dev \
   python tools/verify_tpm_quote.py -n 4 --tampered 3 --drifted 2 3
@@ -113,6 +115,8 @@ docker run --rm -v "$PWD":/workspace -w /workspace -e PYTHONPATH=/workspace uav-
 
 - Attestation is checked centrally by the ground station (the RFC 9334 Verifier
   and Relying Party).
+- The executable demo uses each drone's TPM quote via `tpm_attested_auction`.
+  The HMAC-based `attested_auction` remains as a legacy compatibility path.
 - The main comparison is the baseline auction vs. the attestation-gated
   auction, over 0/25/50/75/100% compromised drones. Strict exclusion is an
   ablation.

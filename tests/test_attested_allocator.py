@@ -1,3 +1,8 @@
+"""Tests for the legacy HMAC-report allocator path.
+
+The TPM quote-to-auction integration is covered in test_tpm_attestation.py.
+"""
+
 import pytest
 
 from src.allocator.coordinator import attested_auction
