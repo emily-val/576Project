@@ -12,8 +12,8 @@ from src.attestation.measurements import (
     hash_software,
     measure_and_extend,
 )
-from src.attestation.swtpm import PCR_SOFTWARE, create_tpm_report, extend_pcr
-from src.attestation.verifier import KNOWN_GOOD, AttestationVerifier, ChallengeManager
+from src.attestation.swtpm import PCR_CONFIG, PCR_FIRMWARE, PCR_SOFTWARE, create_tpm_report, extend_pcr
+from src.attestation.verifier import APPROVED_FIRMWARE, KNOWN_GOOD, AttestationVerifier, ChallengeManager
 
 
 @pytest.fixture
@@ -35,7 +35,13 @@ def attest(drone_id, verifier, now=101):
 def test_baseline_matches_known_good_files(paths):
     # Fails if the agent or PX4 params changed without re-running
     # tools/generate_baseline.py.
-    assert collect_measurements(paths["good"]) == KNOWN_GOOD
+    measurements = collect_measurements(paths["good"])
+    assert measurements.software_hash == KNOWN_GOOD.software_hash
+    assert measurements.config_hash == KNOWN_GOOD.config_hash
+    # Fails on a new machine type until generate_baseline.py adds its PX4 build.
+    assert measurements.firmware_hash in APPROVED_FIRMWARE
+
+
 
 
 def test_software_hash_does_not_depend_on_checkout_location(tmp_path, paths):

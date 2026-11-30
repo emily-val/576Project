@@ -8,7 +8,7 @@ from types import MappingProxyType
 
 from src.allocator.models import TrustTier
 from src.attestation.tpm import is_well_formed_report, verify_report_signature
-from src.attestation.baseline import load_baseline
+from src.attestation.baseline import load_approved_firmware, load_baseline
 from src.attestation.measurements import expected_pcr
 from src.attestation.swtpm import (
     PCR_CONFIG,
@@ -19,9 +19,9 @@ from src.attestation.swtpm import (
 )
 from pathlib import Path
 
-KNOWN_GOOD = load_baseline(
-    Path(__file__).resolve().parents[2] / "trusted_baseline.json"
-)
+BASELINE_PATH = Path(__file__).resolve().parents[2] / "trusted_baseline.json"
+KNOWN_GOOD = load_baseline(BASELINE_PATH)
+APPROVED_FIRMWARE = load_approved_firmware(BASELINE_PATH)
 
 
 def generate_nonce() -> str:
@@ -143,7 +143,7 @@ def verify_identity(drone_id: int, signing_keys: Mapping[int, bytes]) -> bool:
 
 def verify_measurements(measurements: dict) -> tuple[TrustTier, str]:
     if (
-        measurements["firmware_hash"] != KNOWN_GOOD.firmware_hash
+        measurements["firmware_hash"] not in APPROVED_FIRMWARE
         or measurements["software_hash"] != KNOWN_GOOD.software_hash
     ):
         return TrustTier.UNTRUSTED, "Firmware or software measurement mismatch"
@@ -250,8 +250,11 @@ class AttestationVerifier:
                 challenge_error,
             )
 
+        # PCR 10 may match any approved PX4 build (x86 or ARM).
+        approved_firmware_pcrs = {expected_pcr(digest) for digest in APPROVED_FIRMWARE}
+
         if (
-            pcrs.get(PCR_FIRMWARE) != expected_pcr(KNOWN_GOOD.firmware_hash)
+            pcrs.get(PCR_FIRMWARE) not in approved_firmware_pcrs
             or pcrs.get(PCR_SOFTWARE) != expected_pcr(KNOWN_GOOD.software_hash)
         ):
             return AttestationResult(
