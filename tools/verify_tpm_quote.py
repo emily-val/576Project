@@ -1,115 +1,61 @@
-import hashlib
-import secrets
-import subprocess
-import re
+# TPM attestation demo: start one TPM per drone, measure, quote, verify, print tiers.
+# Usage: python tools/verify_tpm_quote.py -n 4 --tampered 3 --drifted 2
+
+import argparse
+import json
+import shutil
+import tempfile
+import time
 from pathlib import Path
+
+from src.attestation.measurements import MeasurementPaths, measure_and_extend
+from src.attestation.swtpm import create_tpm_report, swarm_tpms
+from src.attestation.verifier import AttestationVerifier, ChallengeManager
 
 
 ROOT = Path(__file__).resolve().parents[1]
-TPM_DIR = ROOT / "artifacts" / "tpm"
-
-AK_CONTEXT = TPM_DIR / "ak.ctx"
-AK_PUBLIC = TPM_DIR / "ak.pub"
-
-QUOTE_MESSAGE = TPM_DIR / "quote.msg"
-QUOTE_SIGNATURE = TPM_DIR / "quote.sig"
-QUOTE_PCRS = TPM_DIR / "quote.pcrs"
-
-APPROVED_DIGEST = (
-    "594b8643d7ec8ad52015af7917d746a2dd4fab2478e184e92650e0deec7221dd"
-)
-
-
-def run_command(command):
-    print(f"\nRunning: {' '.join(map(str, command))}")
-    return subprocess.run(command, check=True)
-
-
-def calculate_expected_pcr():
-    initial_pcr = bytes(32)
-    measurement_digest = bytes.fromhex(APPROVED_DIGEST)
-
-    return hashlib.sha256(
-        initial_pcr + measurement_digest
-    ).hexdigest()
+FIRMWARE = Path("/opt/px4-gazebo/bin/px4")
+AGENT_DIR = ROOT / "agent"
+CONFIG = ROOT / "measure_targets" / "px4_config.json"
 
 
 def main():
-    if not AK_CONTEXT.exists():
-        raise FileNotFoundError(AK_CONTEXT)
+    parser = argparse.ArgumentParser()
+    parser.add_argument("-n", type=int, default=4, help="number of drones")
+    parser.add_argument("--tampered", type=int, nargs="*", default=[], help="drone IDs with a modified agent")
+    parser.add_argument("--drifted", type=int, nargs="*", default=[], help="drone IDs with a changed parameter")
+    args = parser.parse_args()
 
-    if not AK_PUBLIC.exists():
-        raise FileNotFoundError(AK_PUBLIC)
+    with tempfile.TemporaryDirectory() as tmp:
+        tampered_dir = Path(tmp, "tampered_agent")
+        shutil.copytree(AGENT_DIR, tampered_dir)
+        with (tampered_dir / "mission_agent.py").open("a") as file:
+            file.write("\n# bid near zero, then abandon tasks\n")
 
-    expected_pcr = calculate_expected_pcr()
+        drifted = Path(tmp, "drifted_px4_config.json")
+        params = json.loads(CONFIG.read_text(encoding="utf-8"))
+        params["float_params"]["MPC_XY_CRUISE"] = 7.0  # cruise speed drifted from 5.0
+        drifted.write_text(json.dumps(params, sort_keys=True, indent=2), encoding="utf-8")
 
-    print("Expected PCR16:")
-    print(expected_pcr)
+        with swarm_tpms(range(args.n), Path(tmp, "tpm")) as ak_keys:
+            for i in range(args.n):
+                measure_and_extend(i, MeasurementPaths(
+                    firmware_path=FIRMWARE,
+                    software_dirs=(tampered_dir if i in args.tampered else AGENT_DIR,),
+                    config_path=drifted if i in args.drifted else CONFIG,
+                ))
 
-    nonce = secrets.token_hex(32)
-
-    print("\nGenerated fresh nonce:")
-    print(nonce)
-
-    run_command([
-        "tpm2_quote",
-        "-c", str(AK_CONTEXT),
-        "-l", "sha256:16",
-        "-q", nonce,
-        "-m", str(QUOTE_MESSAGE),
-        "-s", str(QUOTE_SIGNATURE),
-        "-o", str(QUOTE_PCRS),
-        "-g", "sha256",
-    ])
-
-    command = [
-        "tpm2_checkquote",
-        "-u", str(AK_PUBLIC),
-        "-m", str(QUOTE_MESSAGE),
-        "-s", str(QUOTE_SIGNATURE),
-        "-f", str(QUOTE_PCRS),
-        "-g", "sha256",
-        "-q", nonce,
-    ]
-
-    print(f"\nRunning: {' '.join(command)}")
-
-    result = subprocess.run(
-        command,
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-
-    checkquote_output = result.stdout + result.stderr
-    print(checkquote_output)
-
-    match = re.search(
-        r"16:\s*0x([0-9a-fA-F]{64})",
-        checkquote_output,
-    )
-
-    if not match:
-        raise ValueError("Could not extract PCR16 from checkquote output.")
-
-    quoted_pcr = match.group(1).lower()
-
-    print("\nQuoted PCR16:")
-    print(quoted_pcr)
-
-    if quoted_pcr != expected_pcr:
-        raise SystemExit(
-            "\nFAIL: Quoted PCR16 does not match the approved value."
-        )
-
-    print("\n======================================")
-    print(" TPM ATTESTATION VERIFIED")
-    print("======================================")
-    print("Quote signature verified.")
-    print("Nonce verified.")
-    print("Quoted PCR16 matches approved measurement.")
+            challenges = ChallengeManager()
+            verifier = AttestationVerifier(challenges, {}, ak_keys=ak_keys)
+            for i in range(args.n):
+                start = time.perf_counter()
+                challenge = verifier.issue_challenge(i)
+                report = create_tpm_report(i, challenge.nonce)
+                result = verifier.verify_tpm_attestation(report)
+                rtt_ms = (time.perf_counter() - start) * 1000
+                size = len(json.dumps(report))
+                print(f"drone {i}: {result.trust.value:9} {rtt_ms:5.1f} ms  {size} B  ({result.reason})")
 
 
 if __name__ == "__main__":
     main()
-    

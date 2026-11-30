@@ -14,10 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 def main():
     paths = MeasurementPaths(
         firmware_path=Path("/opt/px4-gazebo/bin/px4"),
-        software_dirs=(
-            ROOT / "src" / "allocator",
-            ROOT / "src" / "attestation",
-        ),
+        # The drone's mission agent: the code the tampering attack modifies.
+        software_dirs=(ROOT / "agent",),
         config_path=ROOT / "measure_targets" / "px4_config.json",
     )
 

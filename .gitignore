@@ -5,4 +5,4 @@ venv/
 logs/
 results/
 .DS_Store
-artifacts/tpm/*.priv
+artifacts/

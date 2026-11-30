@@ -1,12 +1,9 @@
 import pytest
 
 from src.allocator.models import TrustTier
-from src.attestation.measurements import (
-    KNOWN_GOOD,
-    MeasurementProfile,
-    Measurements,
-    collect_measurements,
-)
+from src.attestation.measurements import Measurements
+from src.attestation.verifier import KNOWN_GOOD
+from tests.measurement_profiles import MeasurementProfile, collect_measurements
 from src.attestation.tpm import create_attestation_report
 from src.attestation.verifier import (
     AttestationResult,

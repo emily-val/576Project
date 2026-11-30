@@ -2,6 +2,8 @@ import hashlib
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from src.attestation.swtpm import PCR_CONFIG, PCR_FIRMWARE, PCR_SOFTWARE, extend_pcr
+
 
 @dataclass(frozen=True)
 class Measurements:
@@ -51,8 +53,11 @@ def hash_software(directories: tuple[Path, ...]) -> str:
         if not directory.exists():
             raise FileNotFoundError(directory)
 
+        # Hash paths relative to their directory, so the result does not
+        # depend on where the repo is checked out.
         files.extend(
-            path for path in directory.rglob("*.py")
+            (path.relative_to(directory).as_posix(), path)
+            for path in directory.rglob("*.py")
             if path.is_file()
         )
 
@@ -61,9 +66,7 @@ def hash_software(directories: tuple[Path, ...]) -> str:
     if not files:
         raise ValueError("No Python source files found")
 
-    for path in files:
-        relative_path = path.as_posix()
-
+    for relative_path, path in files:
         digest.update(relative_path.encode("utf-8"))
         digest.update(b"\0")
 
@@ -85,3 +88,18 @@ def collect_measurements(paths: MeasurementPaths) -> Measurements:
 
 def measurements_to_dict(measurements: Measurements) -> dict:
     return asdict(measurements)
+
+
+def expected_pcr(digest_hex: str) -> str:
+    # runs at ground station
+    return hashlib.sha256(bytes(32) + bytes.fromhex(digest_hex)).hexdigest()
+
+
+def measure_and_extend(drone_id: int, paths: MeasurementPaths) -> Measurements:
+    # Drone side, at launch: record each measurement in its own PCR of this drone's TPM, before the agent runs
+    # Call once per TPM start
+    measurements = collect_measurements(paths)
+    extend_pcr(drone_id, PCR_SOFTWARE, measurements.software_hash)
+    extend_pcr(drone_id, PCR_CONFIG, measurements.config_hash)
+    extend_pcr(drone_id, PCR_FIRMWARE, measurements.firmware_hash)
+    return measurements

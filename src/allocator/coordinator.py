@@ -1,8 +1,10 @@
-from collections.abc import Mapping
+import subprocess
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 from src.allocator.auction import AuctionResult, gated_auction
 from src.allocator.models import Drone, Task, TrustTier
+from src.attestation.swtpm import create_tpm_report
 from src.attestation.verifier import AttestationResult, AttestationVerifier
 
 
@@ -65,10 +67,10 @@ def tpm_attested_auction(
     drones: list[Drone],
     tasks: list[Task],
     verifier: AttestationVerifier,
-    expected_pcr: str,
+    request_report: Callable[[int, str], dict] = create_tpm_report,
     now: float | None = None,
 ) -> AttestedAuctionResult:
-    """Verify TPM quotes, update trust tiers, then run the gated auction."""
+    # Verify TPM quotes, update trust tiers, then run the gated auction.
 
     if len({drone.drone_id for drone in drones}) != len(drones):
         raise ValueError("Drone IDs must be unique.")
@@ -79,14 +81,19 @@ def tpm_attested_auction(
     attestations: dict[int, AttestationResult] = {}
 
     for drone in drones:
-        challenge = verifier.issue_challenge(drone.drone_id)
+        challenge = verifier.issue_challenge(drone.drone_id, now=now)
 
-        result = verifier.verify_tpm_attestation(
-            drone_id=drone.drone_id,
-            nonce=challenge.nonce,
-            expected_pcr=expected_pcr,
-            now=now,
-        )
+        # if a drones TPM doesnt respond, auction wont crash...drone is skipped and stays untrusted
+        try:
+            report = request_report(drone.drone_id, challenge.nonce)
+        except (subprocess.CalledProcessError, OSError):
+            continue
+
+        # so a drone cant answer with a report that isnt theirs
+        if not isinstance(report, dict) or report.get("drone_id") != drone.drone_id:
+            continue
+
+        result = verifier.verify_tpm_attestation(report, now=now)
 
         attestations[drone.drone_id] = result
         drone.trust = result.trust

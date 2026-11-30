@@ -2,7 +2,7 @@ from copy import deepcopy
 
 import pytest
 
-from src.attestation.measurements import MeasurementProfile, collect_measurements
+from tests.measurement_profiles import MeasurementProfile, collect_measurements
 from src.attestation.tpm import create_attestation_report, verify_report_signature
 
 

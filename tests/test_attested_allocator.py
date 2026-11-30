@@ -2,7 +2,7 @@ import pytest
 
 from src.allocator.coordinator import attested_auction
 from src.allocator.models import Drone, Task, TrustTier
-from src.attestation.measurements import MeasurementProfile, collect_measurements
+from tests.measurement_profiles import MeasurementProfile, collect_measurements
 from src.attestation.tpm import create_attestation_report
 from src.attestation.verifier import AttestationVerifier, ChallengeManager
 
