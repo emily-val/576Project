@@ -4,7 +4,6 @@ from pathlib import Path
 
 from src.attestation.swtpm import PCR_CONFIG, PCR_FIRMWARE, PCR_SOFTWARE, extend_pcr
 
-
 @dataclass(frozen=True)
 class Measurements:
     firmware_hash: str
