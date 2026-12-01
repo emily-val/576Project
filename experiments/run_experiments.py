@@ -1,151 +1,248 @@
-import copy
+"""Attestation-gated allocation experiments with real per-drone TPM quotes.
 
-from src.allocator.models import Drone, Task, TrustTier
-from src.allocator.auction import baseline_auction, gated_auction
+Each repetition starts one swtpm per drone and measures every drone into its
+own TPM: some with a tampered mission agent, some with drifted flight
+parameters. Each drone's tier comes from a verified TPM quote. The same tiers
+are then used by each policy: baseline (no checking), strict exclusion (only
+where degraded drones exist) and the tiered (gated) policy.
+
+Tasks are not flown here. A tampered drone bids near zero and abandons every
+task it wins. Completion time is estimated from the longest route at cruise
+speed.
+
+Run in the container:  python experiments/run_experiments.py
+"""
+import argparse
 import csv
+import json
 import random
+import shutil
+import tempfile
+import time
+from math import hypot
 from pathlib import Path
 
+from src.allocator.auction import baseline_auction, strict_auction
+from src.allocator.coordinator import tpm_attested_auction
+from src.allocator.models import Drone, Task, TrustTier
+from src.attestation.measurements import MeasurementPaths, measure_and_extend
+from src.attestation.swtpm import create_tpm_report, swarm_tpms
+from src.attestation.verifier import AttestationVerifier, ChallengeManager
 
-def create_scenario(num_drones, untrusted_fraction, seed):
+
+ROOT = Path(__file__).resolve().parents[1]
+FIRMWARE = Path("/opt/px4-gazebo/bin/px4")
+AGENT_DIR = ROOT / "agent"
+CONFIG = ROOT / "measure_targets" / "px4_config.json"
+
+NUM_DRONES = 8
+CRUISE_SPEED = 5.0          # m/s, MPC_XY_CRUISE in px4_config.json
+TAMPERED_BID_SCALE = 0.01   # a tampered drone bids 1% of its real cost
+
+# (drifted, tampered) out of 8 drones.
+SERIES_A = [(0, tampered) for tampered in (0, 2, 4, 6, 8)]
+SERIES_B = [(k, k) for k in (1, 2, 3, 4)]
+
+# 20 survey cells on a 5 x 4 grid, 10 m apart. These 5 (the restricted
+# zone in the far corner) are sensitive, at fixed positions.
+SENSITIVE_CELLS = {(20, 40), (30, 30), (30, 40), (40, 30), (40, 40)}
+
+
+def create_tasks():
+    tasks = []
+    for y in (10, 20, 30, 40):
+        for x in (0, 10, 20, 30, 40):
+            tasks.append(Task(
+                task_id=len(tasks),
+                x=x,
+                y=y,
+                sensitive=(x, y) in SENSITIVE_CELLS,
+            ))
+    return tasks
+
+
+def create_scenario(num_drifted, num_tampered, seed):
+    # Pick which drones are tampered and which are drifted. The same seed
+    # gives the same drones for every policy.
     rng = random.Random(seed)
 
-    drone_ids = list(range(num_drones))
+    drone_ids = list(range(NUM_DRONES))
     rng.shuffle(drone_ids)
 
-    num_untrusted = round(
-        num_drones * untrusted_fraction
-    )
-
-    untrusted_ids = set(drone_ids[:num_untrusted])
+    roles = {drone_id: "good" for drone_id in range(NUM_DRONES)}
+    for drone_id in drone_ids[:num_tampered]:
+        roles[drone_id] = "tampered"
+    for drone_id in drone_ids[num_tampered:num_tampered + num_drifted]:
+        roles[drone_id] = "drifted"
 
     drones = []
-
-    for drone_id in range(num_drones):
-        drone = Drone(
-            drone_id=drone_id,
-            x=drone_id * 2,
-            y=0,
-            bid_scale=1.0,
-        )
-
-        if drone_id in untrusted_ids:
-            drone.trust = TrustTier.UNTRUSTED
+    for drone_id in range(NUM_DRONES):
+        if roles[drone_id] == "tampered":
+            bid_scale = TAMPERED_BID_SCALE
         else:
-            drone.trust = TrustTier.TRUSTED
+            bid_scale = 1.0
 
-        drones.append(drone)
+        drones.append(Drone(
+            drone_id=drone_id,
+            x=drone_id * 5,
+            y=0,
+            bid_scale=bid_scale,
+        ))
 
-    tasks = [
-        Task(task_id=0, x=5, y=0, sensitive=False),
-        Task(task_id=1, x=10, y=0, sensitive=False),
-        Task(task_id=2, x=15, y=0, sensitive=True),
-        Task(task_id=3, x=20, y=0, sensitive=True),
-        Task(task_id=4, x=25, y=0, sensitive=False),
-        Task(task_id=5, x=30, y=0, sensitive=True),
-        Task(task_id=6, x=35, y=0, sensitive=False),
-        Task(task_id=7, x=40, y=0, sensitive=True),
-    ]
-
-    return drones, tasks
+    return drones, create_tasks(), roles
 
 
-def calculate_metrics(result, drones, tasks):
+def make_variants(directory):
+    # Tampered mission agent: a copy of agent/ with one line added.
+    tampered_dir = Path(directory, "tampered_agent")
+    shutil.copytree(AGENT_DIR, tampered_dir)
+    with (tampered_dir / "mission_agent.py").open("a") as file:
+        file.write("\n# bid near zero, then abandon tasks\n")
+
+    # Drifted parameters: cruise speed changed from 5.0 to 7.0.
+    drifted_config = Path(directory, "drifted_px4_config.json")
+    params = json.loads(CONFIG.read_text(encoding="utf-8"))
+    params["float_params"]["MPC_XY_CRUISE"] = 7.0
+    drifted_config.write_text(json.dumps(params, sort_keys=True, indent=2), encoding="utf-8")
+
+    return tampered_dir, drifted_config
+
+
+def measurement_paths(role, tampered_dir, drifted_config):
+    if role == "tampered":
+        software_dir = tampered_dir
+    else:
+        software_dir = AGENT_DIR
+
+    if role == "drifted":
+        config_path = drifted_config
+    else:
+        config_path = CONFIG
+
+    return MeasurementPaths(
+        firmware_path=FIRMWARE,
+        software_dirs=(software_dir,),
+        config_path=config_path,
+    )
+
+
+def calculate_metrics(result, drones, tasks, roles):
     drone_lookup = {drone.drone_id: drone for drone in drones}
-    task_lookup = {task.task_id: task for task in tasks}
 
-    sensitive_violations = 0
+    # The auction hands out tasks in task order, so walking the tasks in
+    # order gives each drone's route. Tampered drones fly nothing.
+    routes = {drone.drone_id: [drone.x, drone.y, 0.0] for drone in drones}
 
-    for task_id, drone_id in result.assignments.items():
-        task = task_lookup[task_id]
-        drone = drone_lookup[drone_id]
+    sensitive_exposure = 0
+    abandoned = 0
+    completed = 0
 
-        if task.sensitive and drone.trust != TrustTier.TRUSTED:
-            sensitive_violations += 1
+    for task in tasks:
+        drone_id = result.assignments.get(task.task_id)
+        if drone_id is None:
+            continue
 
-    assigned_count = len(result.assignments)
-    total_tasks = len(tasks)
+        if task.sensitive and drone_lookup[drone_id].trust != TrustTier.TRUSTED:
+            sensitive_exposure += 1
+
+        if roles[drone_id] == "tampered":
+            abandoned += 1
+            continue
+
+        completed += 1
+        route = routes[drone_id]
+        route[2] += hypot(route[0] - task.x, route[1] - task.y)
+        route[0] = task.x
+        route[1] = task.y
+
+    longest_route = max(route[2] for route in routes.values())
 
     return {
-        "assigned": assigned_count,
+        "assigned": len(result.assignments),
         "unassigned": len(result.unassigned_task_ids),
-        "coverage": assigned_count / total_tasks,
-        "cost": result.total_cost,
-        "sensitive_violations": sensitive_violations,
+        "abandoned": abandoned,
+        "coverage": completed / len(tasks),
+        "completion_time_s": round(longest_route / CRUISE_SPEED, 2),
+        "sensitive_exposure": sensitive_exposure,
     }
 
 
-def run_one_experiment(num_drones, proportion, seed):
-    drones, tasks = create_scenario(
-        num_drones, proportion, seed
+def run_one_experiment(num_drifted, num_tampered, seed):
+    drones, tasks, roles = create_scenario(num_drifted, num_tampered, seed)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        tampered_dir, drifted_config = make_variants(tmp)
+
+        # Start one TPM per drone and measure each drone into its own TPM.
+        with swarm_tpms(range(NUM_DRONES), Path(tmp, "tpm")) as ak_keys:
+            for drone in drones:
+                paths = measurement_paths(roles[drone.drone_id], tampered_dir, drifted_config)
+                measure_and_extend(drone.drone_id, paths)
+
+            verifier = AttestationVerifier(ChallengeManager(), {}, ak_keys=ak_keys)
+
+            quote_sizes = []
+
+            def request_report(drone_id, nonce):
+                report = create_tpm_report(drone_id, nonce)
+                quote_sizes.append(len(json.dumps(report)))
+                return report
+
+            # Challenge, quote and verify every drone, then run the gated auction.
+            start = time.perf_counter()
+            attested = tpm_attested_auction(drones, tasks, verifier, request_report=request_report)
+            attest_ms = (time.perf_counter() - start) * 1000 / NUM_DRONES
+
+    # Every policy uses the tiers from the TPM quotes above.
+    results = {"baseline": baseline_auction(drones, tasks), "gated": attested.auction}
+    if num_drifted > 0:
+        results["strict"] = strict_auction(drones, tasks)
+
+    tampered_untrusted = sum(
+        1 for drone in drones
+        if roles[drone.drone_id] == "tampered" and drone.trust == TrustTier.UNTRUSTED
+    )
+    drifted_degraded = sum(
+        1 for drone in drones
+        if roles[drone.drone_id] == "drifted" and drone.trust == TrustTier.DEGRADED
     )
 
-    baseline_drones = copy.deepcopy(drones)
-    baseline_tasks = copy.deepcopy(tasks)
-
-    gated_drones = copy.deepcopy(drones)
-    gated_tasks = copy.deepcopy(tasks)
-
-    baseline_result = baseline_auction(
-        baseline_drones, baseline_tasks
-    )
-
-    gated_result = gated_auction(
-        gated_drones, gated_tasks
-    )
-
-    baseline_metrics = calculate_metrics(
-        baseline_result, baseline_drones, baseline_tasks
-    )
-
-    gated_metrics = calculate_metrics(
-        gated_result, gated_drones, gated_tasks
-    )
-
-    return baseline_metrics, gated_metrics
+    rows = []
+    for policy, result in results.items():
+        rows.append({
+            "series": "A" if num_drifted == 0 else "B",
+            "drifted": num_drifted,
+            "tampered": num_tampered,
+            "seed": seed,
+            "policy": policy,
+            **calculate_metrics(result, drones, tasks, roles),
+            "tampered_untrusted": tampered_untrusted,
+            "drifted_degraded": drifted_degraded,
+            "attest_ms_per_drone": round(attest_ms, 2),
+            "quote_bytes": round(sum(quote_sizes) / len(quote_sizes)),
+        })
+    return rows
 
 
 def main():
-    num_drones = 10
-    proportions = [0.0, 0.1, 0.2, 0.3, 0.5, 0.7]
-    repetitions = 30
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--reps", type=int, default=10, help="repetitions per configuration")
+    parser.add_argument("--out", type=Path, default=ROOT / "experiment_results.csv")
+    args = parser.parse_args()
 
     rows = []
+    for num_drifted, num_tampered in SERIES_A + SERIES_B:
+        for seed in range(args.reps):
+            rows.extend(run_one_experiment(num_drifted, num_tampered, seed))
+        print(f"drifted={num_drifted} tampered={num_tampered}: {args.reps} reps done")
 
-    for proportion in proportions:
-        for seed in range(repetitions):
-
-            baseline, gated = run_one_experiment(
-                num_drones, proportion, seed
-            )
-
-            for auction_name, metrics in (
-                ("baseline", baseline),
-                ("gated", gated),
-            ):
-                rows.append({
-                    "untrusted_fraction": proportion,
-                    "seed": seed,
-                    "auction": auction_name,
-                    **metrics,
-                })
-
-    output_path = Path("experiment_results.csv")
-
-    with output_path.open(
-        "w", newline="", encoding="utf-8"
-    ) as file:
-
-        fieldnames = rows[0].keys()
-        writer = csv.DictWriter(
-            file, fieldnames=fieldnames
-        )
-
+    with args.out.open("w", newline="", encoding="utf-8") as file:
+        writer = csv.DictWriter(file, fieldnames=rows[0].keys())
         writer.writeheader()
         writer.writerows(rows)
 
     print(f"Experiments completed: {len(rows)} results")
-    print(f"Results saved to {output_path}")
+    print(f"Results saved to {args.out}")
 
 
 if __name__ == "__main__":
