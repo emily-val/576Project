@@ -99,9 +99,37 @@ docker run --rm -v "$PWD":/workspace -w /workspace -e PYTHONPATH=/workspace uav-
   python tools/verify_tpm_quote.py -n 4 --tampered 3 --drifted 2 3
 ```
 
-Experiments (writes `experiment_results.csv`):
+Allocation experiment: 8 drones, 20 survey cells (5 sensitive), real TPM
+attestation in every run. Series A is 0/2/4/6/8 tampered drones; Series B is
+1+1 to 4+4 drifted+tampered drones; 10 reps each. Writes to `experiment_results.csv`. Nothing is actually flown
+```sh
+docker run --rm -v "$PWD":/workspace -w /workspace -e PYTHONPATH=/workspace uav-swarm:dev \
+  python experiments/run_experiments.py
+```
 
-FILL IN LATER
+Flight experiment: real PX4 SITL + Gazebo flights with 4 drones, 0/1/2
+tampered, baseline vs. gated, 3 reps (18 flights, about 20 minutes). Tampered
+drones run a modified copy of `agent/mission_agent.py` that abandons its
+tasks. Writes `flight_results.csv`.
+```sh
+NUM_DRONES=4 docker compose -f docker/compose.yml up -d sim
+docker compose -f docker/compose.yml run --rm --no-deps dev python experiments/run_flights.py
+```
+
+Plots (writes `plots/*.png` and prints a summary table):
+```sh
+docker run --rm -v "$PWD":/workspace -w /workspace -e PYTHONPATH=/workspace uav-swarm:dev \
+  python tools/plot_results.py
+```
+
+Flight replay GIF (`plots/replay_tiers.gif`): 4 drones, one drifted, one
+tampered, flown under baseline, strict and gated, drawn side by side from
+logged telemetry. Needs the 4 drones running:
+```sh
+docker compose -f docker/compose.yml run --rm --no-deps dev python tools/record_replay.py
+docker run --rm -v "$PWD":/workspace -w /workspace -e PYTHONPATH=/workspace uav-swarm:dev \
+  python tools/render_replay.py
+```
 
 After changing anything in `agent/`, the PX4 config or the firmware, regenerate
 the known-good values (also needed on a new machine, since the PX4 binary
@@ -111,14 +139,3 @@ docker run --rm -v "$PWD":/workspace -w /workspace -e PYTHONPATH=/workspace uav-
   python tools/generate_baseline.py
 ```
 
-## Design decisions
-
-- Attestation is checked centrally by the ground station (the RFC 9334 Verifier
-  and Relying Party).
-- The executable demo uses each drone's TPM quote via `tpm_attested_auction`.
-  The HMAC-based `attested_auction` remains as a legacy compatibility path.
-- The main comparison is the baseline auction vs. the attestation-gated
-  auction, over 0/25/50/75/100% compromised drones. Strict exclusion is an
-  ablation.
-- In the gated policy, trusted drones may receive all tasks, degraded drones
-  may receive ordinary tasks only, and untrusted drones receive none.
