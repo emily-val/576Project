@@ -1,0 +1,5 @@
+# Files that are measured into a drone's TPM must have the same bytes on
+# every OS, or Windows checkouts (CRLF) get a different hash and every drone
+# comes out untrusted. Keep them LF everywhere.
+agent/** text eol=lf
+measure_targets/** text eol=lf

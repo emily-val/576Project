@@ -20,6 +20,9 @@ async def connect_drone(i: int) -> System:
         if health.is_global_position_ok and health.is_home_position_ok:
             print(f"drone {i}: global position and home OK")
             break
+    async for pv in drone.telemetry.position_velocity_ned():
+        print(f"drone {i}: local position = {pv.position}")
+        break
     return drone
 
 
