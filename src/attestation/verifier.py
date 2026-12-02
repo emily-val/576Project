@@ -28,7 +28,7 @@ def generate_nonce() -> str:
     """Generate a fresh, unpredictable challenge."""
     return secrets.token_hex(32)
 
-
+# which drone a challenge belongs to and when it expires
 @dataclass(frozen=True)
 class Challenge:
     drone_id: int
@@ -61,6 +61,7 @@ class ChallengeManager:
         ):
             raise ValueError("ttl_seconds must be a positive finite number")
 
+        # allow a specific time to be passed in for testing
         created_at = time.monotonic() if now is None else now
         if (
             not isinstance(created_at, (int, float))
@@ -79,10 +80,12 @@ class ChallengeManager:
                 del self._challenges[expired_nonce]
                 self._consumed.discard(expired_nonce)
 
+            # generate a new nonce and make sure it isn't already in use
             nonce = generate_nonce()
             while nonce in self._challenges:
                 nonce = generate_nonce()
 
+            # calculate when challenge should expire
             expires_at = created_at + ttl_seconds
             if not math.isfinite(expires_at):
                 raise ValueError("challenge expiration must be finite")
@@ -140,7 +143,7 @@ class AttestationResult:
 def verify_identity(drone_id: int, signing_keys: Mapping[int, bytes]) -> bool:
     return drone_id in signing_keys
 
-
+# compare the reported measurements against the trusted baseline
 def verify_measurements(measurements: dict) -> tuple[TrustTier, str]:
     if (
         measurements["firmware_hash"] not in APPROVED_FIRMWARE

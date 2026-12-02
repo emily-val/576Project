@@ -1,8 +1,7 @@
-"""Mission agent: fly the survey cells this drone won in the auction.
+"""Mission execution helpers for a single auction-winning survey drone.
 
-Every .py file in agent/ is measured into PCR 8 at launch, so any edit
-(including flipping ABANDON_TASKS) makes the drone untrusted until
-tools/generate_baseline.py is re-run.
+Converts local survey-grid offsets into geographic coordinates, 
+connect to one MAVSDK drone, and fly its assigned cells in order.
 """
 import asyncio
 import math
@@ -10,8 +9,8 @@ import time
 
 from mavsdk import System
 
-# The tampered agent variant sets this to True: the drone still takes off,
-# but abandons every task it won.
+# Tampered variant sets flag to True so the drone takes off and returns home without visiting
+# any of the survey tasks it won.
 ABANDON_TASKS = False
 
 EARTH_RADIUS_M = 6371000.0
@@ -20,7 +19,8 @@ WAYPOINT_TIMEOUT_S = 60
 
 
 def offset_to_latlon(origin_lat, origin_lon, east_m, north_m):
-    # Small-area conversion from metres east/north of the origin to lat/lon.
+    # Convert local east/north offset into latitude and longitude
+
     lat = origin_lat + math.degrees(north_m / EARTH_RADIUS_M)
     lon = origin_lon + math.degrees(
         east_m / (EARTH_RADIUS_M * math.cos(math.radians(origin_lat)))
@@ -29,6 +29,7 @@ def offset_to_latlon(origin_lat, origin_lon, east_m, north_m):
 
 
 def distance_m(lat1, lon1, lat2, lon2):
+    # Estimate the planar distance between two nearby GPS positions
     north = math.radians(lat2 - lat1) * EARTH_RADIUS_M
     east = math.radians(lon2 - lon1) * EARTH_RADIUS_M * math.cos(math.radians(lat1))
     return math.hypot(north, east)
@@ -40,7 +41,7 @@ async def first(stream):
 
 
 async def connect(i: int) -> System:
-    # Drone i: MAVLink on udp 14540+i, its own mavsdk_server on 50051+i.
+    # Connect to drone ``i`` and wait for its GPS and home status to be ready
     drone = System(port=50051 + i)
     await drone.connect(system_address=f"udpin://0.0.0.0:{14540 + i}")
     async for state in drone.core.connection_state():
@@ -81,11 +82,7 @@ async def wait_until_landed_and_disarmed(drone, timeout=90):
 
 
 async def fly_mission(drone, cells, altitude_m, abandon=ABANDON_TASKS):
-    """Take off, visit each (lat, lon) cell in order, return home and land.
-
-    Returns, for each cell, the seconds from the first waypoint command until
-    the drone reached it, or None if it never did.
-    """
+    # fly drone through assigned survey cells and return it safely
     home = await first(drone.telemetry.home())
     async for health in drone.telemetry.health():
         if health.is_armable:
@@ -108,7 +105,8 @@ async def fly_mission(drone, cells, altitude_m, abandon=ABANDON_TASKS):
             if await wait_until_reached(drone, lat, lon):
                 reached[index] = time.monotonic() - start
 
-    # Return to launch: fly back over home at the same altitude, then land.
+    # Return to launch
+    # fly back over home at the same altitude and land
     await drone.action.goto_location(home.latitude_deg, home.longitude_deg, target_alt, 0)
     await wait_until_reached(drone, home.latitude_deg, home.longitude_deg)
     await drone.action.land()

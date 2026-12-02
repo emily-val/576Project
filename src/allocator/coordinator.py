@@ -13,7 +13,7 @@ class AttestedAuctionResult:
     attestations: dict[int, AttestationResult]
     auction: AuctionResult
 
-
+# Verify the reports and update each drones trust tier before assigning tasks
 def attested_auction(
     drones: list[Drone],
     tasks: list[Task],
@@ -21,7 +21,6 @@ def attested_auction(
     verifier: AttestationVerifier,
     now: float | None = None,
 ) -> AttestedAuctionResult:
-    """Verify drone reports, update trust tiers, then run the gated auction."""
     if not isinstance(reports, Mapping):
         raise TypeError("reports must map drone IDs to attestation reports")
     if any(
@@ -32,11 +31,13 @@ def attested_auction(
     if len({drone.drone_id for drone in drones}) != len(drones):
         raise ValueError("Drone IDs must be unique.")
 
+    # all dones start untrusted until verified
     for drone in drones:
         drone.trust = TrustTier.UNTRUSTED
 
     drones_by_id = {drone.drone_id: drone for drone in drones}
     attestations: dict[int, AttestationResult] = {}
+    # iterate through each report to verify
     for drone_id, report in reports.items():
         payload = report.get("payload") if isinstance(report, dict) else None
         if (
@@ -63,6 +64,7 @@ def attested_auction(
         auction=gated_auction(drones, tasks),
     )
 
+# request and verify TPM quotes before running the gated auction
 def tpm_attested_auction(
     drones: list[Drone],
     tasks: list[Task],
@@ -70,7 +72,6 @@ def tpm_attested_auction(
     request_report: Callable[[int, str], dict] = create_tpm_report,
     now: float | None = None,
 ) -> AttestedAuctionResult:
-    # Verify TPM quotes, update trust tiers, then run the gated auction.
 
     if len({drone.drone_id for drone in drones}) != len(drones):
         raise ValueError("Drone IDs must be unique.")
@@ -80,9 +81,11 @@ def tpm_attested_auction(
 
     attestations: dict[int, AttestationResult] = {}
 
+    # attest each drone
     for drone in drones:
+        # generate a new challenge with a nonce to prevent replay attack
         challenge = verifier.issue_challenge(drone.drone_id, now=now)
-
+        # request a TPM report using nonce from the challenge
         try:
             report = request_report(drone.drone_id, challenge.nonce)
         except (subprocess.CalledProcessError, OSError):
@@ -112,7 +115,8 @@ def tpm_attested_auction(
 
         attestations[drone.drone_id] = result
         drone.trust = result.trust
-
+        
+    # assign tasks based on trust tiers
     return AttestedAuctionResult(
         attestations=attestations,
         auction=gated_auction(drones, tasks),
