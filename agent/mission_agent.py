@@ -1,7 +1,7 @@
-"""Mission execution helpers for a single auction-winning survey drone.
+"""Mission agent: fly to the survey cells this drone won in the auction
 
-Converts local survey-grid offsets into geographic coordinates, 
-connect to one MAVSDK drone, and fly its assigned cells in order.
+this file is measured into PCR 8 at launch, so any edit
+makes the drone untrusted until tools/generate_baseline.py is re-run
 """
 import asyncio
 import math
@@ -42,6 +42,7 @@ async def first(stream):
 
 async def connect(i: int) -> System:
     # Connect to drone ``i`` and wait for its GPS and home status to be ready
+    # Drone i: MAVLink on udp 14540+i, its own mavsdk_server on 50051+i
     drone = System(port=50051 + i)
     await drone.connect(system_address=f"udpin://0.0.0.0:{14540 + i}")
     async for state in drone.core.connection_state():
@@ -83,6 +84,7 @@ async def wait_until_landed_and_disarmed(drone, timeout=90):
 
 async def fly_mission(drone, cells, altitude_m, abandon=ABANDON_TASKS):
     # fly drone through assigned survey cells and return it safely
+    # Take off, visit each cell in order, return home and land
     home = await first(drone.telemetry.home())
     async for health in drone.telemetry.health():
         if health.is_armable:

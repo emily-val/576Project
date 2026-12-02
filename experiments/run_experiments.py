@@ -6,7 +6,7 @@ Each drone is assigned a trust tier based on its verified TPM quote.  Three allo
 using the same trust tiers: baseline (no trust checks), strict exclusion (when degraded drones are present), and 
 tiered allocation (task assignment based on trust levels).
 
-Wwe simulate malicious behavior by having tampered drones submit near-zero bids and abandon any tasks they are assigned
+we simulate malicious behavior by having tampered drones submit near-zero bids and abandon any tasks they are assigned
 Mission completion time is estimated based on the longest route at cruise speed.
 
 Run in the container:  python experiments/run_experiments.py

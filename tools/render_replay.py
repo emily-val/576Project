@@ -1,7 +1,6 @@
 """Render plots/replay_tiers.json (from tools/record_replay.py) as a GIF.
 
-One panel per policy (baseline, strict, tiered), side by side. Same drones,
-same TPM-attested tiers, real PX4 SITL + Gazebo positions.
+One panel per policy (baseline, strict, tiered), side by side
 
 Run in the container:  python tools/render_replay.py
 """
@@ -112,10 +111,7 @@ def main():
             (trail,) = ax.plot([], [], color=color, linewidth=1.2, alpha=0.6)
             (marker,) = ax.plot([], [], "o", color=color, markersize=10,
                                 markeredgecolor="white", markeredgewidth=2)
-            # Short labels: the drones start 2 m apart, so full labels collide.
-            # Label above the dot, or below for a drone that starts lower
-            # than its neighbours, so labels at the launch area don't collide.
-            # Alternate above/below in order of start position (west to east).
+
             track = tracks.get(drone_id) or [[0, info["x"], info["y"], 0]]
             order = sorted(drones, key=lambda i: (tracks.get(i) or [[0, drones[i]["x"]]])[0][1])
             below = order.index(drone_id) % 2 == 1

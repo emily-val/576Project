@@ -35,9 +35,7 @@ for (( i = 0; i < N; i++ )); do
     x=$(( (i % 4) * 2 ))
     y=$(( (i / 4) * 2 ))
 
-    # Instance 0 starts gz-server; the rest attach to it.
-    # Instance 0 starts gz-server; the rest attach to it. PX4 checks whether
-    # PX4_GZ_STANDALONE is set at all, so it must be absent (not 0) for instance 0.
+    # PX4 checks whether it is set or not.
     standalone=()
     if (( i > 0 )); then
         standalone=(PX4_GZ_STANDALONE=1)

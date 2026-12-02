@@ -130,14 +130,14 @@ def is_well_formed_tpm_report(report: object) -> bool:
     if isinstance(drone_id, bool):
         return False
 
-    # nonce must be a string of lowercase hex (1-64 bytes).
+    # nonce must be a string of lowercase hex
     nonce = report["nonce"]
     if not isinstance(nonce, str):
         return False
     if _NONCE.fullmatch(nonce) is None:
         return False
 
-    # quote must be a dict with exactly the keys msg, sig and pcrs, and each value must be a string (the base64 of that file).
+    # quote must be a dict with exactly the keys msg, sig and pcrs, and each value must be a string
     quote = report["quote"]
     if not isinstance(quote, dict):
         return False
@@ -151,7 +151,7 @@ def is_well_formed_tpm_report(report: object) -> bool:
 
 
 def check_quote(report: dict, ak_pem: Path) -> dict[int, str] | None:
-    # Ground-station side: return the quoted PCR values, or None if the signature nonce or PCR digest doesn't check out
+    # return the quoted PCR values, or None if the signature nonce or PCR digest doesn't check out
     try:
         files = {name: base64.b64decode(report["quote"][name], validate=True) for name in QUOTE_FILES}
     except (binascii.Error, ValueError):
