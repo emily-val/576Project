@@ -1,10 +1,13 @@
-"""Flight experiment: real PX4 SITL + Gazebo flights with TPM-attested tiers.
+"""Tests the baseline and gated allocation policies by flying drones in PX4 SITL and Gazebo.
 
-For each run: start one swtpm per drone, measure each drone (tampered drones
-run a copy of the agent with ABANDON_TASKS = True), attest, run the baseline
-and gated auctions, then fly each policy's assignments with every drone at
-once. Records measured completion time next to the route-length estimate
-used by run_experiments.py.
+At the start of each run, we set up a separate software TPM for each drone. 
+Tampered drones run a modified version of the mission agent with ABANDON_TASKS = True. 
+Then, measure and attest each drone to determine its trust tier before running both allocation policies.
+Once tasks are assigned, all drones fly their assigned routes simultaneously for each policy.
+
+Start the drones first:   NUM_DRONES=4 docker compose -f docker/compose.yml up -d sim
+Then run:                 docker compose -f docker/compose.yml run --rm --no-deps dev \
+                              python experiments/run_flights.py
 """
 import argparse
 import asyncio

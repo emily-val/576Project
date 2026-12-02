@@ -1,9 +1,9 @@
 """Allocator-only parameter sweeps (Emily).
 
-Trust tiers are assigned directly (no TPM), so this isolates the auction:
-untrusted prevalence, swarm size, sensitive-task share and tier mix, 30 reps
-each. Writes allocator_sweep_results.csv. The TPM-attested experiment that
-matches the proposal is run_experiments.py.
+Trust tiers are assigned directly (no TPM), so this isolates the auction into:
+untrusted prevalence, swarm size, sensitive-task share and tier mix. 30 reps each. 
+Writes allocator_sweep_results.csv. 
+The TPM-attested experiment that matches the proposal is run_experiments.py.
 
 Run in the container:  python experiments/run_allocator_sweeps.py
 """
@@ -15,11 +15,6 @@ from pathlib import Path
 from src.allocator.models import Drone, Task, TrustTier
 from src.allocator.auction import baseline_auction, gated_auction
 
-
-# --------------------------------------------------
-# Scenario generation
-# --------------------------------------------------
-
 def create_scenario(
     num_drones,
     num_tasks,
@@ -28,6 +23,9 @@ def create_scenario(
     sensitive_fraction,
     seed,
 ):
+    """Build reproducible mixed trust swarm and task set"""
+
+    # shuffled ids so trust levels vary across drone positions from run to run
     rng = random.Random(seed)
 
     drone_ids = list(range(num_drones))
@@ -36,7 +34,7 @@ def create_scenario(
     num_untrusted = round(num_drones * untrusted_fraction)
     num_degraded = round(num_drones * degraded_fraction)
 
-    # Prevent tier counts from exceeding the swarm size.
+    # prevent tier counts from exceeding swarm size
     num_untrusted = min(num_untrusted, num_drones)
     num_degraded = min(num_degraded, num_drones - num_untrusted)
 
@@ -68,6 +66,8 @@ def create_scenario(
 
     num_sensitive = round(num_tasks * sensitive_fraction)
 
+    # choose sensitive tasks once for scenario
+    # reuse choice for constructing tasks so task IDs and sensitivity stay consistent
     sensitive_ids = set(
         rng.sample(range(num_tasks), num_sensitive)
     )
@@ -85,11 +85,11 @@ def create_scenario(
     return drones, tasks
 
 
-# --------------------------------------------------
-# Metrics
-# --------------------------------------------------
-
 def calculate_metrics(result, drones, tasks):
+    """Summarize assignment coverage and security outcomes for one auction.
+
+    A sensitive-task violation is counted when a task marked sensitive is assigned to any drone below the TRUSTED tier.
+    """
     drone_lookup = {
         drone.drone_id: drone
         for drone in drones
@@ -151,10 +151,6 @@ def calculate_metrics(result, drones, tasks):
     }
 
 
-# --------------------------------------------------
-# Run one paired comparison
-# --------------------------------------------------
-
 def run_one_experiment(
     num_drones,
     num_tasks,
@@ -163,6 +159,7 @@ def run_one_experiment(
     sensitive_fraction,
     seed,
 ):
+    """Run the baseline and gated auctions against same scenarios"""
     drones, tasks = create_scenario(
         num_drones=num_drones,
         num_tasks=num_tasks,
@@ -178,6 +175,7 @@ def run_one_experiment(
     gated_drones = copy.deepcopy(drones)
     gated_tasks = copy.deepcopy(tasks)
 
+    # run both policies
     baseline_result = baseline_auction(
         baseline_drones,
         baseline_tasks,
@@ -202,12 +200,8 @@ def run_one_experiment(
 
     return baseline_metrics, gated_metrics
 
-
-# --------------------------------------------------
-# Experiment configurations
-# --------------------------------------------------
-
 def get_experiment_configs():
+    """Parameter settings for all sweep experiments."""
     configs = []
 
     # Experiment 1: Untrusted prevalence.
@@ -266,11 +260,8 @@ def get_experiment_configs():
     return configs
 
 
-# --------------------------------------------------
-# Main
-# --------------------------------------------------
-
 def main():
+    """Sweep each configuration repeatedly and save one CSV row per auction"""
     repetitions = 30
     rows = []
 

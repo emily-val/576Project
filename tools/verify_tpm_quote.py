@@ -22,6 +22,7 @@ CONFIG = ROOT / "measure_targets" / "px4_config.json"
 
 
 def main():
+    # choose the number of drones and which ones 
     parser = argparse.ArgumentParser()
     parser.add_argument("-n", type=int, default=4, help="number of drones")
     parser.add_argument("--tampered", type=int, nargs="*", default=[], help="drone IDs with a modified agent")
@@ -34,12 +35,14 @@ def main():
         with (tampered_dir / "mission_agent.py").open("a") as file:
             file.write("\n# bid near zero, then abandon tasks\n")
 
+        # simulate configuration drift by changing the cruise speed
         drifted = Path(tmp, "drifted_px4_config.json")
         params = json.loads(CONFIG.read_text(encoding="utf-8"))
         params["float_params"]["MPC_XY_CRUISE"] = 7.0  # cruise speed drifted from 5.0
         drifted.write_text(json.dumps(params, sort_keys=True, indent=2), encoding="utf-8")
 
         with swarm_tpms(range(args.n), Path(tmp, "tpm")) as ak_keys:
+            # measure each drone firmware, mission agent, and configuration into TPM
             for i in range(args.n):
                 measure_and_extend(i, MeasurementPaths(
                     firmware_path=FIRMWARE,
@@ -62,11 +65,13 @@ def main():
                 return report
 
             drones = [Drone(i, i * 10.0, 0.0) for i in range(args.n)]
+            # 2 general tasks, 1 sensitive task
             tasks = [
                 Task(0, 0.0, 5.0),
                 Task(1, (args.n - 1) * 10.0, 0.0, sensitive=True),
                 Task(2, (args.n - 1) * 10.0, 5.0),
             ]
+            # attest drones
             result = tpm_attested_auction(
                 drones,
                 tasks,

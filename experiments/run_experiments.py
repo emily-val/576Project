@@ -1,14 +1,15 @@
-"""Attestation-gated allocation experiments with real per-drone TPM quotes.
+"""Experiments evaluate attestation-based task allocation using real TPM quotes for each drone.
 
-Each repetition starts one swtpm per drone and measures every drone into its
-own TPM: some with a tampered mission agent, some with drifted flight
-parameters. Each drone's tier comes from a verified TPM quote. The same tiers
-are then used by each policy: baseline (no checking), strict exclusion (only
-where degraded drones exist) and the tiered (gated) policy.
+For each experiment run, every drone has its own software TPM (swtpm) that records measurements of its mission agent 
+and flight parameters. Some drones have a tampered mission agent, while others have modified flight parameters. 
+Each drone is assigned a trust tier based on its verified TPM quote.  Three allocation policies are compared
+using the same trust tiers: baseline (no trust checks), strict exclusion (when degraded drones are present), and 
+tiered allocation (task assignment based on trust levels).
 
-Tasks are not flown here. A tampered drone bids near zero and abandons every
-task it wins. Completion time is estimated from the longest route at cruise
-speed.
+we simulate malicious behavior by having tampered drones submit near-zero bids and abandon any tasks they are assigned
+Mission completion time is estimated based on the longest route at cruise speed.
+
+Run in the container:  python experiments/run_experiments.py
 """
 import argparse
 import csv

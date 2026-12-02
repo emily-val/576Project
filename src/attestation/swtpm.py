@@ -1,11 +1,11 @@
-"""Per-drone software TPMs (swtpm): start, enroll, extend PCRs, quote, check.
+"""Each drone has its own software TPM (swtpm)
+Handles starting the TPM, enrolling drones, extending PCRs, and generating and verifying TPM quotes.
 
-PCR 8 = the mission-agent code, PCR 9 = flight parameters and
-PCR 10 = the PX4 firmware, so the verifier can tell drift from tampering.
+PCR 8 stores measurements of the mission agent code, PCR 9 stores measurements of the flight parameters, 
+and PCR 10 stores measurements of the PX4 firmware.
 
-Drone i's TPM listens on TPM_PORT_BASE + 2*i (control port +1). Its
-attestation key (AK) stays inside that TPM; only the public half (ak.pem)
-goes to the ground station, at enrollment.
+Each drone's TPM runs on port `TPM_PORT_BASE + 2*i`, with its control port being the next port. 
+The private attestation key (AK) stays inside the drone's TPM, and only the public key (`ak.pem`) is shared with the ground station during enrollment.
 """
 import base64
 import binascii

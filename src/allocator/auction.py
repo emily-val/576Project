@@ -5,11 +5,12 @@ from collections.abc import Callable
 from src.allocator.models import Drone, Task
 from src.allocator.policy import eligible_drones, baseline_policy, strict_policy, gated_policy
 
+# keep track of current pos and total route distance
 @dataclass
 class Route:
     x: float
     y: float
-    length: float = 0.0 # total distance flown so far
+    length: float = 0.0
 
 @dataclass
 class AuctionResult:
@@ -18,6 +19,7 @@ class AuctionResult:
     total_cost: float
 
 # helper function
+# add task to drone route, update pos
 def add_to_route(route: Route, task: Task) -> None:
     route.length += hypot(route.x - task.x, route.y - task.y)
     route.x = task.x
@@ -38,6 +40,8 @@ def allocate_tasks(
         - Equal-cost bids are resolved by choosing the lower drone ID.
         - tasks that already been assigned not reevaluated. stay put and count towards that drones route (existing dict)
     """
+
+    # no dupes
     if len({drone.drone_id for drone in drones}) != len(drones):
         raise ValueError("Drone IDs must be unique.")
 
@@ -54,16 +58,19 @@ def allocate_tasks(
 
     assignments: dict[int, int] = {}
     unassigned_task_ids: list[int] = []
+
+    # keep existing assignments and include in each drones route
     for (task_id, drone_id) in (existing or {}).items():
         assignments[task_id] = drone_id
         add_to_route(routes[drone_id], tasks_by_id[task_id])
 
+    # find drone to assign task to
     for task in tasks:
         if task.task_id in assignments:
             continue # task already assigned, skip
         bidders = eligible_drones(drones, task, policy)
 
-        # No eligible drones means the task remains unassigned
+        # No eligible drones = task unassigned
         if not bidders:
             unassigned_task_ids.append(task.task_id)
             continue
@@ -118,6 +125,7 @@ def gated_auction(
         policy=gated_policy,
     )
 
+# only fully trusted drones receive tasks
 def strict_auction(drones: list[Drone], tasks: list[Task]) -> AuctionResult:
     return allocate_tasks(
         drones=drones,
