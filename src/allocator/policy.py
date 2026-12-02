@@ -1,6 +1,5 @@
 from src.allocator.models import Drone, Task, TrustTier
 
-
 def can_receive_task(drone: Drone, task: Task) -> bool:
     if drone.trust == TrustTier.UNTRUSTED:
         return False

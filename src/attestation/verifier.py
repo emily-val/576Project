@@ -7,8 +7,21 @@ from dataclasses import dataclass
 from types import MappingProxyType
 
 from src.allocator.models import TrustTier
-from src.attestation.measurements import KNOWN_GOOD
 from src.attestation.tpm import is_well_formed_report, verify_report_signature
+from src.attestation.baseline import load_approved_firmware, load_baseline
+from src.attestation.measurements import expected_pcr
+from src.attestation.swtpm import (
+    PCR_CONFIG,
+    PCR_FIRMWARE,
+    PCR_SOFTWARE,
+    check_quote,
+    is_well_formed_tpm_report,
+)
+from pathlib import Path
+
+BASELINE_PATH = Path(__file__).resolve().parents[2] / "trusted_baseline.json"
+KNOWN_GOOD = load_baseline(BASELINE_PATH)
+APPROVED_FIRMWARE = load_approved_firmware(BASELINE_PATH)
 
 
 def generate_nonce() -> str:
@@ -130,7 +143,7 @@ def verify_identity(drone_id: int, signing_keys: Mapping[int, bytes]) -> bool:
 
 def verify_measurements(measurements: dict) -> tuple[TrustTier, str]:
     if (
-        measurements["firmware_hash"] != KNOWN_GOOD.firmware_hash
+        measurements["firmware_hash"] not in APPROVED_FIRMWARE
         or measurements["software_hash"] != KNOWN_GOOD.software_hash
     ):
         return TrustTier.UNTRUSTED, "Firmware or software measurement mismatch"
@@ -148,10 +161,11 @@ class AttestationVerifier:
         self,
         challenges: ChallengeManager,
         signing_keys: Mapping[int, bytes],
+        ak_keys: Mapping[int, Path] | None = None,
     ) -> None:
         if not isinstance(challenges, ChallengeManager):
             raise TypeError("challenges must be a ChallengeManager")
-        if not isinstance(signing_keys, Mapping) or not signing_keys:
+        if not isinstance(signing_keys, Mapping) or not (signing_keys or ak_keys):
             raise ValueError("signing_keys must be a non-empty mapping")
         if any(
             isinstance(drone_id, bool)
@@ -164,6 +178,14 @@ class AttestationVerifier:
 
         self._challenges = challenges
         self._signing_keys = MappingProxyType(dict(signing_keys))
+        # TPM path: each drone's enrolled AK public key (ak.pem).
+        self._ak_keys = MappingProxyType(
+            {drone_id: Path(path) for drone_id, path in (ak_keys or {}).items()}
+        )
+
+    def issue_challenge(self, drone_id: int, now: float | None = None):
+        # Issue a fresh TPM verification challenge for a drone.
+        return self._challenges.issue(drone_id, now=now)
 
     def verify_attestation(
         self,
@@ -189,3 +211,67 @@ class AttestationVerifier:
 
         trust, reason = verify_measurements(payload["measurements"])
         return AttestationResult(drone_id, trust, reason)
+
+    def verify_tpm_attestation(
+        self,
+        report: dict,
+        now: float | None = None,
+    ) -> AttestationResult:
+        """Verify a quote produced by the drone's own TPM, then grade its PCRs."""
+
+        if not is_well_formed_tpm_report(report):
+            return AttestationResult(None, TrustTier.UNTRUSTED, "Malformed report")
+
+        drone_id = report["drone_id"]
+        if drone_id not in self._ak_keys:
+            return AttestationResult(
+                drone_id,
+                TrustTier.UNTRUSTED,
+                "Unknown drone identity",
+            )
+
+        # Checked with this drone's public key, so a quote from any other TPM, for any other nonce, or with edited PCR values fails here.
+        pcrs = check_quote(report, self._ak_keys[drone_id])
+        if pcrs is None:
+            return AttestationResult(
+                drone_id,
+                TrustTier.UNTRUSTED,
+                "TPM quote verification failed",
+            )
+
+        challenge_error = self._challenges.consume(
+            drone_id, report["nonce"], now=now
+        )
+
+        if challenge_error is not None:
+            return AttestationResult(
+                drone_id,
+                TrustTier.UNTRUSTED,
+                challenge_error,
+            )
+
+        # PCR 10 may match any approved PX4 build (x86 or ARM).
+        approved_firmware_pcrs = {expected_pcr(digest) for digest in APPROVED_FIRMWARE}
+
+        if (
+            pcrs.get(PCR_FIRMWARE) not in approved_firmware_pcrs
+            or pcrs.get(PCR_SOFTWARE) != expected_pcr(KNOWN_GOOD.software_hash)
+        ):
+            return AttestationResult(
+                drone_id,
+                TrustTier.UNTRUSTED,
+                "Firmware or software measurement mismatch",
+            )
+
+        if pcrs.get(PCR_CONFIG) != expected_pcr(KNOWN_GOOD.config_hash):
+            return AttestationResult(
+                drone_id,
+                TrustTier.DEGRADED,
+                "Configuration measurement mismatch",
+            )
+
+        return AttestationResult(
+            drone_id,
+            TrustTier.TRUSTED,
+            "TPM quote verified and measurements match",
+        )
