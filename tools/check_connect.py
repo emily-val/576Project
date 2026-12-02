@@ -1,8 +1,5 @@
-"""Smoke test: connect to N simulated drones and wait until each is ready to fly.
+# Connect to N simulated drones and wait until each is ready to fly.
 
-Drone i listens on udpin://0.0.0.0:(14540+i) and gets its own mavsdk_server on
-gRPC port 50051+i.
-"""
 import argparse
 import asyncio
 

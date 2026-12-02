@@ -17,7 +17,6 @@ import matplotlib.pyplot as plt
 
 ROOT = Path(__file__).resolve().parents[1]
 
-# One fixed color per policy, the same in every figure.
 POLICY_STYLE = {
     "gated": {"color": "#2a78d6", "label": "Tiered (gated)"},
     "baseline": {"color": "#eb6834", "label": "Baseline (no checking)"},
@@ -89,8 +88,7 @@ def line_plot(rows, series, x_column, metric, title, xlabel, ylabel, out,
     else:
         ax.set_ylim(bottom=0)
 
-    # Direct label at the end of each line, in text color. Labels that
-    # end at the same point are stacked instead of drawn on top of each other.
+    # Direct label at the end of each line
     y_span = ax.get_ylim()[1] - ax.get_ylim()[0]
     end_labels.sort(key=lambda label: label[1])
     offsets = [0] * len(end_labels)

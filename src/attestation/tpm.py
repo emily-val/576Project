@@ -1,6 +1,4 @@
-"""Simulated TPM-style report authentication using shared-key HMAC-SHA256.
-This prototype does not create TPM quotes or asymmetric digital signatures.
-"""
+# Simulated TPM-style report authentication using shared-key HMAC-SHA256.
 
 import hashlib
 import hmac
@@ -94,7 +92,7 @@ def is_well_formed_report(report: object) -> bool:
 
 
 def verify_report_signature(report: dict, signing_key: bytes) -> bool:
-    """Return whether a well-formed report has a valid simulated HMAC."""
+    # Return whether a well-formed report has a valid simulated HMAC
     if (
         not is_well_formed_report(report)
         or not isinstance(signing_key, bytes)

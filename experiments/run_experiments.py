@@ -9,8 +9,6 @@ where degraded drones exist) and the tiered (gated) policy.
 Tasks are not flown here. A tampered drone bids near zero and abandons every
 task it wins. Completion time is estimated from the longest route at cruise
 speed.
-
-Run in the container:  python experiments/run_experiments.py
 """
 import argparse
 import csv

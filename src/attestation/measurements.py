@@ -95,7 +95,7 @@ def expected_pcr(digest_hex: str) -> str:
 
 
 def measure_and_extend(drone_id: int, paths: MeasurementPaths) -> Measurements:
-    # Drone side, at launch: record each measurement in its own PCR of this drone's TPM, before the agent runs
+    # record each measurement in its own PCR of this drone's TPM, before the agent runs
     # Call once per TPM start
     measurements = collect_measurements(paths)
     extend_pcr(drone_id, PCR_SOFTWARE, measurements.software_hash)
