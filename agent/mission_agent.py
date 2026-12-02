@@ -1,8 +1,7 @@
-"""Mission agent: fly the survey cells this drone won in the auction.
+"""Mission agent: fly to the survey cells this drone won in the auction
 
-Every .py file in agent/ is measured into PCR 8 at launch, so any edit
-(including flipping ABANDON_TASKS) makes the drone untrusted until
-tools/generate_baseline.py is re-run.
+this file is measured into PCR 8 at launch, so any edit
+makes the drone untrusted until tools/generate_baseline.py is re-run
 """
 import asyncio
 import math
@@ -40,7 +39,7 @@ async def first(stream):
 
 
 async def connect(i: int) -> System:
-    # Drone i: MAVLink on udp 14540+i, its own mavsdk_server on 50051+i.
+    # Drone i: MAVLink on udp 14540+i, its own mavsdk_server on 50051+i
     drone = System(port=50051 + i)
     await drone.connect(system_address=f"udpin://0.0.0.0:{14540 + i}")
     async for state in drone.core.connection_state():
@@ -81,11 +80,10 @@ async def wait_until_landed_and_disarmed(drone, timeout=90):
 
 
 async def fly_mission(drone, cells, altitude_m, abandon=ABANDON_TASKS):
-    """Take off, visit each (lat, lon) cell in order, return home and land.
+    # Take off, visit each cell in order, return home and land
 
-    Returns, for each cell, the seconds from the first waypoint command until
-    the drone reached it, or None if it never did.
-    """
+    # Returns, for each cell, the seconds from the first waypoint command until
+    # the drone reached it, else None
     home = await first(drone.telemetry.home())
     async for health in drone.telemetry.health():
         if health.is_armable:
@@ -108,7 +106,7 @@ async def fly_mission(drone, cells, altitude_m, abandon=ABANDON_TASKS):
             if await wait_until_reached(drone, lat, lon):
                 reached[index] = time.monotonic() - start
 
-    # Return to launch: fly back over home at the same altitude, then land.
+    # fly back over home at the same altitude, then land
     await drone.action.goto_location(home.latitude_deg, home.longitude_deg, target_alt, 0)
     await wait_until_reached(drone, home.latitude_deg, home.longitude_deg)
     await drone.action.land()

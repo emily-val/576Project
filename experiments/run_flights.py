@@ -5,10 +5,6 @@ run a copy of the agent with ABANDON_TASKS = True), attest, run the baseline
 and gated auctions, then fly each policy's assignments with every drone at
 once. Records measured completion time next to the route-length estimate
 used by run_experiments.py.
-
-Start the drones first:   NUM_DRONES=4 docker compose -f docker/compose.yml up -d sim
-Then run:                 docker compose -f docker/compose.yml run --rm --no-deps dev \
-                              python experiments/run_flights.py
 """
 import argparse
 import asyncio
@@ -73,7 +69,7 @@ def create_scenario(num_drones, num_tampered, seed, num_drifted=0):
     for i in drone_ids[num_tampered:num_tampered + num_drifted]:
         roles[i] = "drifted"
 
-    # Same spawn positions as sim/launch_px4.sh: drone i at (2i, 0) metres.
+    # Same spawn positions as sim/launch_px4.sh: drone i at (2i, 0) meters
     drones = [
         Drone(drone_id=i, x=2 * i, y=0,
               bid_scale=TAMPERED_BID_SCALE if roles[i] == "tampered" else 1.0)
@@ -83,7 +79,7 @@ def create_scenario(num_drones, num_tampered, seed, num_drifted=0):
 
 
 def drifted_config(directory):
-    # The same drifted px4_config.json as run_experiments.py (cruise 5 -> 7).
+    # The same drifted px4_config.json as run_experiments.py
     _, config = make_variants(Path(directory, "variants"))
     return config
 
@@ -115,7 +111,6 @@ async def fly_policy(systems, agents, origin, result, drones, tasks, roles):
     for drone_id, its_tasks in cells_by_drone.items():
         cells = [good_agent.offset_to_latlon(*origin, task.x, task.y) for task in its_tasks]
         agent = agents["tampered" if roles[drone_id] == "tampered" else "good"]
-        # Separate altitudes so drones never meet.
         flights.append(agent.fly_mission(systems[drone_id], cells, altitude_m=5 + 3 * drone_id))
 
     reached = await asyncio.wait_for(asyncio.gather(*flights), FLIGHT_TIMEOUT_S)

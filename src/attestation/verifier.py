@@ -38,7 +38,7 @@ class Challenge:
 
 
 class ChallengeManager:
-    """Issue and track one-time, expiring attestation challenges."""
+    # Issue and track one-time, expiring attestation challenges
 
     def __init__(self) -> None:
         self._challenges: dict[str, Challenge] = {}
@@ -101,7 +101,7 @@ class ChallengeManager:
         nonce: str,
         now: float | None = None,
     ) -> str | None:
-        """Validate a challenge and mark it used; return a rejection reason."""
+        # Validate a challenge and mark it used, return a rejection reason
         if isinstance(drone_id, bool) or not isinstance(drone_id, int):
             return "Invalid drone identity"
 
@@ -155,7 +155,7 @@ def verify_measurements(measurements: dict) -> tuple[TrustTier, str]:
 
 
 class AttestationVerifier:
-    """Verifier initialized with a validated, immutable drone key registry."""
+    # Verifier initialized with a validated, immutable drone key registry
 
     def __init__(
         self,
@@ -217,7 +217,7 @@ class AttestationVerifier:
         report: dict,
         now: float | None = None,
     ) -> AttestationResult:
-        """Verify a quote produced by the drone's own TPM, then grade its PCRs."""
+        #Verify a quote produced by the drone's own TPM, then grade its PCRs
 
         if not is_well_formed_tpm_report(report):
             return AttestationResult(None, TrustTier.UNTRUSTED, "Malformed report")

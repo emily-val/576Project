@@ -5,9 +5,6 @@ tampered agent), with 1 tampered and 1 drifted drone by default so all three
 tiers appear. Every drone's position is sampled during the flight and saved
 to JSON for tools/render_replay.py.
 
-Start the drones first:   NUM_DRONES=4 docker compose -f docker/compose.yml up -d sim
-Then run:                 docker compose -f docker/compose.yml run --rm --no-deps dev \
-                              python tools/record_replay.py
 """
 import argparse
 import asyncio
@@ -28,7 +25,7 @@ SAMPLE_S = 0.2   # 5 position samples per second per drone
 
 
 def to_local(origin, lat, lon, radius):
-    # Inverse of offset_to_latlon: metres east/north of the origin.
+    # Inverse of offset_to_latlon
     north = math.radians(lat - origin[0]) * radius
     east = math.radians(lon - origin[1]) * radius * math.cos(math.radians(origin[0]))
     return east, north
